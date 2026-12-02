@@ -954,9 +954,9 @@ def generate_dotplot_and_projection(ref_seq, alt_seq, snarl_ref_start, dotplot_o
 
             unique_diags = find_and_denoise_diags(x2x_dotplot.matrix, x2y_dotplot.matrix, x2y_dotplot.matrix_rev, x2x_dotplot.stride_size)
 
-            if len(unique_diags) == 0:
-                dotplot_projection_dict['ref2alt'] = "Bad"
-                dotplot_projection_dict['alt2ref'] = "Bad"
+            if len(unique_diags) == 0 or len([diag for diag in unique_diags if diag.orient == "forward"]) == 0:
+                dotplot_projection_dict['ref2alt'] = "Low_dotplot_quality"
+                dotplot_projection_dict['alt2ref'] = "Low_dotplot_quality"
 
                 return dotplot_projection_dict
 
@@ -987,7 +987,10 @@ def generate_dotplot_and_projection(ref_seq, alt_seq, snarl_ref_start, dotplot_o
 
             x2y_matrix_len_x, x2y_matrix_len_y = x2y_dotplot.matrix.shape[0], x2y_dotplot.matrix.shape[1]
 
-        # print()
+        if len(unique_diags) == 0 or len([diag for diag in unique_diags if diag.orient == "forward"]) == 0:
+            dotplot_projection_dict['ref2alt'] = "Low_dotplot_quality"
+            dotplot_projection_dict['alt2ref'] = "Low_dotplot_quality"
+            return dotplot_projection_dict
 
         boost_diags(dotplot_type, unique_diags, x2y_matrix_len_x, x2y_matrix_len_y, x2y_dotplot_project_x, x2y_dotplot_project_x_rev, augment_coeff)
 
@@ -1010,8 +1013,8 @@ def generate_dotplot_and_projection(ref_seq, alt_seq, snarl_ref_start, dotplot_o
         #     pass
 
         if bad_flag is True:
-            dotplot_projection_dict['ref2alt'] = "Bad"
-            dotplot_projection_dict['alt2ref'] = "Bad"
+            dotplot_projection_dict['ref2alt'] = "Low_wave_quality"
+            dotplot_projection_dict['alt2ref'] = "Low_wave_quality"
 
             return dotplot_projection_dict
 

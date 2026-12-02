@@ -252,12 +252,14 @@ def load_pangraph(options):
             #     logging.error("No this output mode {}".format(options.output_mode))
             #     exit()
 
+        # # add in v1.7, only minigrap require gfa2fa file
+        gfa_obj.set_gfa2fa_path(gfatools_gfa2fa(options))
     else:
         logging.error("No this GFA source {}".format(options.gfa_source))
         exit()
 
     # gfa_obj.parse_gfa_file(options.spec_snarls)
-    gfa_obj.set_gfa2fa_path(gfatools_gfa2fa(options))
+    # gfa_obj.set_gfa2fa_path(gfatools_gfa2fa(options))
 
     # resolve_large_snarl_info_sub_snarls(gfa_obj, options)
     #

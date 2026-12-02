@@ -278,7 +278,10 @@ def boost_diags(dotplot_type, unique_diags, x2y_matrix_len_x, x2y_matrix_len_y, 
         allowed_boost_y_positions = np.intersect1d(diag_y_positions,  np.where(y_boost_flag != 1))
 
         if diag.orient == "forward":
-            raw_project_x[diag_x_positions[np.where(np.in1d(diag_y_positions, allowed_boost_y_positions))]] += augment_coeff
+            # raw_project_x[diag_x_positions[np.where(np.in1d(diag_y_positions, allowed_boost_y_positions))]] += augment_coeff
+            # # fix IndexError in v1.7
+            x_idx = diag_x_positions[np.where(np.in1d(diag_y_positions, allowed_boost_y_positions))]
+            raw_project_x[x_idx[(x_idx >= 0) & (x_idx < len(raw_project_x))]] += augment_coeff
 
             # print(np.where(np.in1d(diag_y_positions, allowed_boost_y_positions)))
             # if len(diag_x_positions[np.where(np.in1d(diag_y_positions, allowed_boost_y_positions))]) > 0:
@@ -287,7 +290,10 @@ def boost_diags(dotplot_type, unique_diags, x2y_matrix_len_x, x2y_matrix_len_y, 
             #     print([])
         else:
 
-            raw_project_x[diag_x_positions_rev[np.where(np.in1d(diag_y_positions, allowed_boost_y_positions))]] += augment_coeff
+            # raw_project_x[diag_x_positions_rev[np.where(np.in1d(diag_y_positions, allowed_boost_y_positions))]] += augment_coeff
+            # # fix IndexError in v1.7
+            x_idx = diag_x_positions_rev[np.where(np.in1d(diag_y_positions, allowed_boost_y_positions))]
+            raw_project_x[x_idx[(x_idx >= 0) & (x_idx < len(raw_project_x))]] += augment_coeff
 
             # print(diag_x_positions_rev[np.where(np.in1d(diag_y_positions, allowed_boost_y_positions))])
             # if len(diag_x_positions_rev[np.where(np.in1d(diag_y_positions, allowed_boost_y_positions))]) > 0:
@@ -297,7 +303,8 @@ def boost_diags(dotplot_type, unique_diags, x2y_matrix_len_x, x2y_matrix_len_y, 
 
             # # this is a reverse diag, if it also exist in the rev matrix, then we consider it
             if diag.true_reverse:
-                raw_project_x_rev[diag_x_positions_rev[np.where(np.in1d(diag_y_positions, allowed_boost_y_positions))]] += augment_coeff
+                x_idx = diag_x_positions_rev[np.where(np.in1d(diag_y_positions, allowed_boost_y_positions))]
+                raw_project_x_rev[x_idx[(x_idx >= 0) & (x_idx < len(raw_project_x_rev))]] += augment_coeff
 
         y_boost_flag[allowed_boost_y_positions] = 1
 
@@ -429,6 +436,9 @@ def find_and_denoise_diags(x2x_matrix, x2y_matrix, x2y_matrix_rev, stride_size):
 
     if len(unique_diags) == 0:
         return unique_diags
+    # # add in v1.7, no forward diags
+    if len([diag for diag in unique_diags if diag.orient == "forward"]) == 0:
+        return []
 
     # # remove overlapped with the left and right-most diags (anchor diags)
     first_diag = sorted([diag for diag in unique_diags if diag.orient == "forward"], key=lambda x: (x.x_start + x.y_start))[0]
@@ -489,9 +499,10 @@ def segment_projections_into_matrix(x2x_dotplot_project_x, x2y_dotplot_project_x
     # print("{}\t{}\t{}".format(np.shape(projection_matrix)[0], np.shape(x2x_dotplot_project_x)[0], round(np.shape(projection_matrix)[0] / np.shape(x2x_dotplot_project_x)[0], 3)))
     # print(np.shape(projection_matrix)[0] / np.shape(x2x_dotplot_project_x)[0])
 
+    # # removed from v1.7
     # # the proportion of projection to the raw dotplot, this is also the compression number
-    if np.shape(projection_matrix)[0] / np.shape(x2x_dotplot_project_x)[0] > 0.8:
-        projection_matrix = [[0, len(x2x_dotplot_project_x), augment_coeff, 0, 0, 0, "None"]]
-        return projection_matrix, True      #  # bad flag as True
+    # if np.shape(projection_matrix)[0] / np.shape(x2x_dotplot_project_x)[0] > 0.8:
+    #     projection_matrix = [[0, len(x2x_dotplot_project_x), augment_coeff, 0, 0, 0, "None"]]
+    #     return projection_matrix, True      #  # bad flag as True
 
     return projection_matrix, False

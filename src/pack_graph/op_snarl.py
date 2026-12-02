@@ -17,6 +17,7 @@ class Snarl:
         self.end_node_orient = end_node_orient
 
         self.path_asm_dict = {}
+        self.path_seq_dict = {}
 
         self.ref_chrom = ref_chrom
         self.ref_start = ref_start
@@ -110,7 +111,7 @@ def remove_snarl_nodes_from_path(raw_path):
     return new_path
 
 
-def retrieve_snarl_from_vg_decomposed(gfa_minigraph, options):
+def retrieve_snarl_from_vg_decomposed(gfa_obj, options):
 
     logging.info("Preprocessing: Load allele info from {}".format(options.decomposed_vcf))
 
@@ -120,7 +121,10 @@ def retrieve_snarl_from_vg_decomposed(gfa_minigraph, options):
 
         for record in fin:
 
-            if not (len(record.ref) >= 50 or max([len(alt_seq) for alt_seq in record.alts]) >= 50):
+            if not (len(record.ref) >= options.min_sv_size or max([len(alt_seq) for alt_seq in record.alts]) >= options.min_sv_size):
+                continue
+
+            if len(record.ref) > options.max_sv_size or max([len(alt_seq) for alt_seq in record.alts]) > options.max_sv_size:
                 continue
 
             snarl_id = record.id
@@ -140,25 +144,29 @@ def retrieve_snarl_from_vg_decomposed(gfa_minigraph, options):
             snarl_end_node_id = snarl_id_include_nodes[1]
             snarl_end_node_orient = snarl_id_include_nodes_orients[1]
 
-            if not (snarl_start_node_orient == ">" and snarl_end_node_orient == ">"):
-                continue
+            # if not (snarl_start_node_orient == ">" and snarl_end_node_orient == ">"):
+            #     continue
 
-            if snarl_id not in gfa_minigraph.snarls:
-                gfa_minigraph.snarls[snarl_id] = Snarl(snarl_start_node_id, snarl_start_node_orient, snarl_end_node_id, snarl_end_node_orient, snarl_ref_chrom, snarl_ref_start, snarl_ref_end)
+            if snarl_id not in gfa_obj.snarls:
+                gfa_obj.snarls[snarl_id] = Snarl(snarl_start_node_id, snarl_start_node_orient, snarl_end_node_id, snarl_end_node_orient, snarl_ref_chrom, snarl_ref_start, snarl_ref_end)
             # # add in v1.6. in the decomposed VCF, one line include all info for one snarl, if the snarl has existed (more than one VCF lines contain the same snarl), then we only use the first one)
             else:
                 continue
 
-            snarl_obj = gfa_minigraph.snarls[snarl_id]
+            snarl_obj = gfa_obj.snarls[snarl_id]
 
             # # obtain all paths form AT, since the path includes the snarl start and end node, we need to remove them
             all_paths = [remove_snarl_nodes_from_path(path) for path in record.info["AT"]]
+            all_seqs = [record.ref] + list(record.alts)
 
             # # set ref asm path
             ref_asm_path = all_paths[0]
+            ref_asm_seq = all_seqs[0]
             if ref_asm_path not in snarl_obj.path_asm_dict:
                 snarl_obj.path_asm_dict[ref_asm_path] = []
+                snarl_obj.path_seq_dict[ref_asm_path] = ""
             snarl_obj.path_asm_dict[ref_asm_path].append(options.ref_asm_name)
+            snarl_obj.path_seq_dict[ref_asm_path] = ref_asm_seq
 
             snarl_obj.set_ref_asm_path(ref_asm_path)
 
@@ -182,11 +190,18 @@ def retrieve_snarl_from_vg_decomposed(gfa_minigraph, options):
                         continue
 
                     alt_path = all_paths[int(hap_gt)]
+                    alt_seq = all_seqs[int(hap_gt)]
                     hap_name = os.path.basename(options.input_dict[sample_name][hap_index])
+
+                    if not (len(ref_asm_seq) >= options.min_sv_size and len(alt_seq) >= options.min_sv_size):
+                        if abs(len(ref_asm_seq) - len(alt_seq)) < options.min_sv_size:
+                            continue
 
                     if alt_path not in snarl_obj.path_asm_dict:
                         snarl_obj.path_asm_dict[alt_path] = []
+                        snarl_obj.path_seq_dict[alt_path] = ""
                     snarl_obj.path_asm_dict[alt_path].append(hap_name)
+                    snarl_obj.path_seq_dict[alt_path] = alt_seq
 
 
 def get_reverse_path_from_node_list(node_list):

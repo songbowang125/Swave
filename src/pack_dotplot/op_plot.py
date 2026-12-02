@@ -77,7 +77,7 @@ def resolve_large_snarl_path(node_seq_dict, ref_path, alt_path, start_node_with_
     shared_nodes_with_orients = []
     for node_with_orient in ref_path_split:
         if node_with_orient in alt_path_split:
-            if not (node_with_orient in [start_node_with_orient, end_node_with_orient]) and len(node_seq_dict[node_with_orient[1: ]]) < 1000:
+            if node_with_orient not in [start_node_with_orient, end_node_with_orient] and len(node_seq_dict[node_with_orient[1: ]]) < 1000:
                 continue
             shared_nodes_with_orients.append(node_with_orient)
 
@@ -196,7 +196,7 @@ def plot_snarl_by_gepard(snarl, ref_asm_path, path_asm_dict, node_seq_dict, opti
     os.remove(gepard_ref_seq_path)
 
 
-def generate_one_snarl(top_snarl_id, snarl, node_seq_dict, snarl_cnt, total_snarl_cnt, options):
+def generate_one_snarl_minigraph(top_snarl_id, snarl, node_seq_dict, snarl_cnt, total_snarl_cnt, options):
     """
     Process one snarl, generate dotplot and projections
     """
@@ -295,14 +295,18 @@ def generate_one_snarl(top_snarl_id, snarl, node_seq_dict, snarl_cnt, total_snar
                 # print(ref_asm_path, alt_asm_path)
                 # print(sub_ref_path, sub_alt_path)
 
-                if sub_ref_path == "":
-                    try:
-                        with pysam.FastaFile(options.ref_asm_path) as ref_file:
-                            sub_ref_path_seq = ref_file.fetch(sub_ref_chrom, sub_ref_start, sub_ref_end).upper()
-
-                    # # for snarl.ref_chrom not in ref file
-                    except KeyError:
-                        return "finish"
+                # if sub_ref_path == "":
+                #     try:
+                #         with pysam.FastaFile(options.ref_asm_path) as ref_file:
+                #             sub_ref_path_seq = ref_file.fetch(sub_ref_chrom, sub_ref_start, sub_ref_end).upper()
+                #
+                #     # # for snarl.ref_chrom not in ref file
+                #     except KeyError:
+                #         error_type, error_value, error_trace = sys.exc_info()
+                #         error_log = "Error log: " + str(error_type) + ": " + str(error_value) + '. ' + 'Locate At: ' + str(traceback.extract_tb(error_trace))
+                #         error_info = [top_snarl_id, error_log]
+                #
+                #         return error_info
 
                 # # remove fromv1.3
                 # if "N" in sub_ref_path_seq:
@@ -370,10 +374,12 @@ def generate_one_snarl(top_snarl_id, snarl, node_seq_dict, snarl_cnt, total_snar
                 processed_sub_snarls.append(sub_snarl_id)
                 path_subsnarl_dict[alt_asm_path].append(sub_snarl_id)
 
-                if not (dotplot_projection_dict['ref2alt'] == "Bad" and dotplot_projection_dict['alt2ref'] == "Bad"):
+                if not (dotplot_projection_dict['ref2alt'] in ["Low_dotplot_quality", "Low_wave_quality"] and dotplot_projection_dict['alt2ref'] in ["Low_dotplot_quality", "Low_wave_quality"]):
                     for dotplot_type in dotplot_projection_dict:
                         snarl_dotplot_dict[sub_dotplot_id + "+++{}+++{}".format(dotplot_type, sub_dotplot_stride_size)] = dotplot_projection_dict[dotplot_type]
                 else:
+                    if bad_cnt == 0:
+                        logging.warning("Skip generating some alleles for snarl {}, due to low quality of dotplots or waves".format(top_snarl_id, dotplot_projection_dict['ref2alt']))
                     bad_cnt += 1
 
                 # break
@@ -423,53 +429,321 @@ def generate_one_snarl(top_snarl_id, snarl, node_seq_dict, snarl_cnt, total_snar
 
         return error_info
 
+# # add in v1.7, for mc and pggb
+def generate_one_snarl_vg_decomposed(top_snarl_id, snarl, snarl_cnt, total_snarl_cnt, options):
+    """
+    Process one snarl, generate dotplot and projections
+    """
+
+    try:
+
+        if snarl_cnt % 1000 == 0:
+            logging.info("Generating {}th snarl. In total {} snarls".format(snarl_cnt, total_snarl_cnt))
+
+        # # STEP: find the path for ref asm
+        path_asm_dict = snarl.path_asm_dict
+        path_seq_dict = snarl.path_seq_dict
+        path_subsnarl_dict = {}
+
+        if len(path_asm_dict) == 0:
+            return "finish"
+
+        ref_asm_path = ""
+        for path in path_asm_dict:
+            # # find the path for ref asm
+            if options.ref_asm_name in path_asm_dict[path]:
+                ref_asm_path = path
+                break
+
+        # # STEP: there is only ref asm path, also meaning that alt asm paths are same with ref asm
+        if ref_asm_path != "" and len(path_asm_dict) == 1:
+            return "finish"
+
+        # # plot gepard images for refpath and altpath, just for showcase
+        # # plot gepard images for refpath and altpath, just for showcase
+        # plot_snarl_by_gepard(snarl, ref_asm_path, path_asm_dict, node_seq_dict, options)
+        # # end
+        # # end
+
+        # print("Processing {}, {} paths covering {} haplotypes".format(snarl.to_string(), len(path_asm_dict), sum(len(value) for value in path_asm_dict.values()) - 1))
+
+        seq_output_path = os.path.join(options.npz_output_path, "{}.seq.fa".format(top_snarl_id.replace(">", "+").replace("<", "-")))
+        seq_output_fout = open(seq_output_path, "w")
+
+        snarl_dotplot_dict = {}
+
+        snarl_start_node_id, snarl_end_node_id = snarl.start_node_id, snarl.end_node_id
+        snarl_start_node_orient, snarl_end_node_orient = snarl.start_node_orient, snarl.end_node_orient
+
+        snarl_start_node_with_orient = "{}{}".format(snarl_start_node_orient, snarl_start_node_id)
+        snarl_end_node_with_orient = "{}{}".format(snarl_end_node_orient, snarl_end_node_id)
+
+
+        # # traverse each alt path
+        bad_cnt = 0
+        bad_flag = False
+        path_cnt = 0
+        total_path_cnt = len(path_asm_dict)
+
+        processed_sub_snarls = []
+        processed_seqs = []
+        for alt_asm_path in path_asm_dict:
+            path_cnt += 1
+
+            path_subsnarl_dict[alt_asm_path] = []
+            if options.spec_path is not None and options.spec_path not in alt_asm_path:
+                continue
+
+            # # skip ref asm path
+            if alt_asm_path == ref_asm_path:
+                continue
+
+            sub_snarls = [[snarl_start_node_with_orient, snarl_end_node_with_orient, snarl.ref_start, snarl.ref_end, ref_asm_path, alt_asm_path]]
+
+            for sub_snarl_index in range(len(sub_snarls)):
+
+                sub_start_node_with_orient, sub_end_node_with_orient, sub_ref_start, sub_ref_end, sub_ref_path, sub_alt_path = sub_snarls[sub_snarl_index]
+                sub_snarl_id, sub_ref_chrom = "{}-{}".format(sub_ref_path, sub_alt_path), snarl.ref_chrom
+
+                if options.spec_path is not None and options.spec_path not in sub_snarl_id:
+                    continue
+
+                if sub_snarl_id in processed_sub_snarls:
+                    continue
+
+                # # calculate extend len by path seqs
+                sub_ref_path_seq, sub_alt_path_seq = path_seq_dict[sub_ref_path], path_seq_dict[sub_alt_path]
+
+                # print(ref_asm_path, alt_asm_path)
+                # print(sub_ref_path, sub_alt_path)
+
+                # if sub_ref_path == "":
+                #     try:
+                #         with pysam.FastaFile(options.ref_asm_path) as ref_file:
+                #             sub_ref_path_seq = ref_file.fetch(sub_ref_chrom, sub_ref_start, sub_ref_end).upper()
+                #
+                #     # # for snarl.ref_chrom not in ref file
+                #     except KeyError:
+                #         error_type, error_value, error_trace = sys.exc_info()
+                #         error_log = "Error log: " + str(error_type) + ": " + str(error_value) + '. ' + 'Locate At: ' + str(traceback.extract_tb(error_trace))
+                #         error_info = [top_snarl_id, error_log]
+                #
+                #         return error_info
+
+                # # remove fromv1.3
+                # if "N" in sub_ref_path_seq:
+                #     return "finish"
+                # print(len(sub_ref_path_seq), len(sub_alt_path_seq))
+
+                # print("sub_snarl_id", top_snarl_id, snarl.snarl_id, sub_snarl_id, snarl.ref_chrom, snarl.ref_start, snarl.ref_end)
+                # print(snarl.ref_start, snarl.ref_end, sub_ref_start, sub_ref_end)
+                extend_len = min(10000, 2 * max([len(sub_ref_path_seq), len(sub_alt_path_seq), (sub_ref_end - sub_ref_start)]))
+
+                # # generate start node seq and end node seq
+                sub_start_node_seq = ""
+                if len(sub_start_node_seq) < extend_len:
+                    try:
+                        with pysam.FastaFile(options.ref_asm_path) as ref_file:
+                            sub_start_node_seq = ref_file.fetch(sub_ref_chrom, max(sub_ref_start - extend_len, 0), sub_ref_start).replace("N", "").upper()
+                    # # for sub_ref_chrom not in ref file
+                    except KeyError:
+                        pass
+
+                sub_end_node_seq = ""
+                if len(sub_end_node_seq) < extend_len:
+                    try:
+                        with pysam.FastaFile(options.ref_asm_path) as ref_file:
+                            sub_end_node_seq = ref_file.fetch(sub_ref_chrom, sub_ref_end, sub_ref_end + extend_len).replace("N", "").upper()
+                    # # for sub_ref_chrom not in ref file
+                    except KeyError:
+                        pass
+
+                # # add start and node seq to path seqs
+                sub_ref_path_seq = sub_start_node_seq + sub_ref_path_seq + sub_end_node_seq
+                sub_alt_path_seq = sub_start_node_seq + sub_alt_path_seq + sub_end_node_seq
+                # print(len(sub_ref_path_seq), len(sub_alt_path_seq))
+
+                # print(len(sub_ref_path_seq), len(sub_alt_path_seq), len(sub_start_node_seq), len(sub_end_node_seq))
+                sub_ref_path = sub_start_node_with_orient + sub_ref_path + sub_end_node_with_orient
+                sub_alt_path = sub_start_node_with_orient + sub_alt_path + sub_end_node_with_orient
+                sub_snarl_id = "{}-{}".format(sub_ref_path, sub_alt_path)
+
+                if sub_snarl_id not in processed_seqs:
+                    seq_output_fout.write(">{}\n".format(sub_snarl_id.replace(">", "+").replace("<", "-")))
+                    seq_output_fout.write(sub_ref_path_seq + "\n")
+                    processed_seqs.append(sub_snarl_id)
+
+                if sub_alt_path not in processed_seqs:
+                    seq_output_fout.write(">{}\n".format(sub_alt_path.replace(">", "+").replace("<", "-")))
+                    seq_output_fout.write(sub_alt_path_seq + "\n")
+                    processed_seqs.append(sub_alt_path)
+
+                # # generate dotplot
+                sub_dotplot_ref_start, sub_dotplot_ref_end = sub_ref_start - len(sub_start_node_seq), sub_ref_end + len(sub_end_node_seq)
+                sub_dotplot_stride_size = calculate_stride_size(sub_ref_path_seq, sub_alt_path_seq)
+
+                sub_dotplot_id = "{}+++{}+++{}+++{}+++{}+++{}+++{}+++{}".format(top_snarl_id, sub_ref_start, sub_ref_end, sub_ref_chrom, sub_dotplot_ref_start, sub_dotplot_ref_end, sub_ref_path, sub_alt_path)
+                sub_dotplot_output_prefix = os.path.join(options.img_output_path, sub_dotplot_id)
+
+                # # the following codes are for generate dotplot from gepard
+                # # the following codes are for generate dotplot from gepard
+                # plot_subsnarl_by_gepard(sub_snarl_index, path_cnt, sub_ref_path_seq, sub_alt_path_seq, options)
+                # #
+                # #
+                # print(sub_alt_path)
+                # print("ref_seq", sub_ref_path_seq)
+                # print("alt_seq", sub_alt_path_seq)
+                dotplot_projection_dict = generate_dotplot_and_projection(sub_ref_path_seq, sub_alt_path_seq, sub_ref_start, sub_dotplot_output_prefix, sub_dotplot_stride_size, options)
+
+                processed_sub_snarls.append(sub_snarl_id)
+                path_subsnarl_dict[alt_asm_path].append(sub_snarl_id)
+                if not (dotplot_projection_dict['ref2alt'] in ["Low_dotplot_quality", "Low_wave_quality"] and dotplot_projection_dict['alt2ref'] in ["Low_dotplot_quality", "Low_wave_quality"]):
+                    for dotplot_type in dotplot_projection_dict:
+                        snarl_dotplot_dict[sub_dotplot_id + "+++{}+++{}".format(dotplot_type, sub_dotplot_stride_size)] = dotplot_projection_dict[dotplot_type]
+                else:
+                    bad_cnt += 1
+
+                    if bad_cnt == total_path_cnt:
+                        logging.warning("Skip generating snarl {}, due to low quality of dotplots or waves".format(top_snarl_id, dotplot_projection_dict['ref2alt']))
+
+                # break
+
+        if not bad_flag:
+            save_npz_path = os.path.join(options.npz_output_path, "{}.npz".format(top_snarl_id.replace(">", "+").replace("<", "-")))
+
+            save_subsnarl_path = os.path.join(options.npz_output_path, "{}.subsnarl.txt".format(top_snarl_id.replace(">", "+").replace("<", "-")))
+
+            try:
+                np.savez(save_npz_path, **snarl_dotplot_dict)
+
+                with open(save_subsnarl_path, "w") as fout:
+                    for alt_asm_path in path_subsnarl_dict:
+                        fout.write("{}\t{}\n".format(alt_asm_path, "\t".join(path_subsnarl_dict[alt_asm_path])))
+
+                # with open(save_subsnarl_path, 'w') as f:
+                #     json.dump(path_subsnarl_dict, f, indent=4)
+
+            except:
+                if os.path.exists(seq_output_path):
+                    os.remove(seq_output_path)
+
+                if os.path.exists(save_npz_path):
+                    os.remove(save_npz_path)
+
+                if os.path.exists(save_subsnarl_path):
+                    os.remove(save_subsnarl_path)
+        else:
+            if os.path.exists(seq_output_path):
+                os.remove(seq_output_path)
+
+        # # large memory collection
+        dotplot_projection_dict = None
+        snarl_dotplot_dict = None
+
+        return "finish"
+
+    except:
+        error_type, error_value, error_trace = sys.exc_info()
+        error_log = "Error log: " + str(error_type) + ": " + str(error_value) + '. ' + 'Locate At: ' + str(traceback.extract_tb(error_trace))
+        error_info = [top_snarl_id , error_log]
+
+        # # large memory collection
+        dotplot_projection_dict = None
+        snarl_dotplot_dict = None
+
+        return error_info
+
+
 
 def generate_projection_matrix_for_snarls_parallel(gfa, options):
 
     # multiprocessing.set_start_method('spawn')
-    parallel_pool = multiprocessing.Pool(options.thread_num)
-    parallel_pool_res = []
+    if options.gfa_source in ["minigraph"]:
+        parallel_pool = multiprocessing.Pool(options.thread_num)
+        parallel_pool_res = []
 
-    node_seq_file = pysam.FastaFile(gfa.gfa2fa_path)
+        node_seq_file = pysam.FastaFile(gfa.gfa2fa_path)
 
-    # # STEP: traverse each snarl
-    total_snarl_cnt = len(gfa.snarls)
+        # # STEP: traverse each snarl
+        total_snarl_cnt = len(gfa.snarls)
 
-    cnt = 0
+        cnt = 0
 
-    for snarl_id, snarl in sorted(gfa.snarls.items(), key=lambda x: (x[1].ref_end - x[1].ref_start), reverse=True):
+        for snarl_id, snarl in sorted(gfa.snarls.items(), key=lambda x: (x[1].ref_end - x[1].ref_start), reverse=True):
 
-        if options.spec_snarl is not None and snarl_id != options.spec_snarl:
-            continue
+            if options.spec_snarl is not None and snarl_id != options.spec_snarl:
+                continue
 
-        if snarl.ref_end - snarl.ref_start > options.max_sv_size:
-            continue
+            if snarl.ref_end - snarl.ref_start > options.max_sv_size:
+                continue
 
-        # if snarl.ref_chrom not in options.available_chroms:
-        #     continue
-        try:
-            node_seq_dict = {}
-            for node in snarl.get_available_nodes():
-                if node in node_seq_dict:
-                    continue
-                node_seq_dict[node] = node_seq_file.fetch(node).upper()
-        except:
-            node_seq_dict = {}
-            continue
+            if snarl.ref_chrom not in options.available_chroms:
+                logging.warning("Skip generating for snarl {}. The snarl chromosome ({}) not in reference genome ({}...)".format(snarl_id, snarl.ref_chrom, options.available_chroms))
+                continue
 
-        # generate_one_snarl(snarl_id, snarl, node_seq_dict, cnt, total_snarl_cnt, options)
-        parallel_pool_res.append(parallel_pool.apply_async(generate_one_snarl, (snarl_id, snarl, node_seq_dict, cnt, total_snarl_cnt, options)))
+            try:
+                node_seq_dict = {}
+                for node in snarl.get_available_nodes():
+                    if node in node_seq_dict:
+                        continue
+                    node_seq_dict[node] = node_seq_file.fetch(node).upper()
+            except:
+                node_seq_dict = {}
+                continue
 
-        cnt += 1
+            # generate_one_snarl(snarl_id, snarl, node_seq_dict, cnt, total_snarl_cnt, options)
+            parallel_pool_res.append(parallel_pool.apply_async(generate_one_snarl_minigraph, (snarl_id, snarl, node_seq_dict, cnt, total_snarl_cnt, options)))
 
-    parallel_pool.close()
-    parallel_pool.join()
+            cnt += 1
 
-    node_seq_file.close()
+        parallel_pool.close()
+        parallel_pool.join()
 
-    # # STEP: deal with errors from process pool
-    for res in parallel_pool_res:
-        res = res.get()
+        node_seq_file.close()
 
-        if res != "finish":
-            logging.warning("Skip generating for snarl {}. {}".format(res[0], res[1]))
+        # # STEP: deal with errors from process pool
+        for res in parallel_pool_res:
+            res = res.get()
+
+            if res != "finish":
+                logging.warning("Skip generating for snarl {}. {}".format(res[0], res[1]))
+
+    elif options.gfa_source in ["cactus", "pggb"]:
+        parallel_pool = multiprocessing.Pool(options.thread_num)
+        parallel_pool_res = []
+
+        # # STEP: traverse each snarl
+        total_snarl_cnt = len(gfa.snarls)
+
+        cnt = 0
+
+        for snarl_id, snarl in sorted(gfa.snarls.items(), key=lambda x: (x[1].ref_end - x[1].ref_start), reverse=True):
+
+            if options.spec_snarl is not None and snarl_id != options.spec_snarl:
+                continue
+
+            if snarl.ref_end - snarl.ref_start > options.max_sv_size:
+                continue
+
+            if snarl.ref_chrom not in options.available_chroms:
+                logging.warning("Skip generating for snarl {}. The snarl chromosome ({}) not in reference genome ({}...)".format(snarl_id, snarl.ref_chrom, options.available_chroms))
+                continue
+
+            # generate_one_snarl_vg_decomposed(snarl_id, snarl, cnt, total_snarl_cnt, options)
+            parallel_pool_res.append(parallel_pool.apply_async(generate_one_snarl_vg_decomposed, (snarl_id, snarl, cnt, total_snarl_cnt, options)))
+
+            cnt += 1
+
+        parallel_pool.close()
+        parallel_pool.join()
+
+
+        # # STEP: deal with errors from process pool
+        for res in parallel_pool_res:
+            res = res.get()
+
+            if res != "finish":
+                logging.warning("Skip generating for snarl {}. {}".format(res[0], res[1]))
+    else:
+        logging.error("No this GFA source {}".format(options.gfa_source))
+        exit()
