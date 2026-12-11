@@ -164,15 +164,10 @@ For each fasta file (including the reference file), run:
   ```commandline
     pangenome.gfa.gz
     
-    pangenome.raw.vcf.gz
+    pangenome.vcf.gz or pangenome.raw.vcf.gz
   ```
 
-And then generate the fasta file for p
-```commandline
-  # # convert to fasta format (Output format for gfatools: add a suffix .gfa2fa.fa to gfa file. Format cannot be changed)
-  gfatools gfa2fa pangenome.gfa.gz > pangenome.gfa.gz.gfa2fa.fa 
-```
-Swave uses the pangenome.raw.vcf.gz to extract allele information, and doesn't need to run the 'minigraph --call' commands. 
+Swave uses the pangenome.vcf.gz or pangenome.raw.vcf.gz to extract allele information, and doesn't need to run the 'minigraph --call' commands. 
 
 The pangenome.raw.vcf.gz file is an automated output part of the minigraph-cactus and pggb pipeline.
 
@@ -184,15 +179,30 @@ If you need to generate it by your self, run:
     vg deconstruct -e -a -P chr pangenome.gfa.gz | bgzip > pangenome.raw.vcf.gz && tabix pangenome.raw.vcf.gz
   ```
 ### 2. Run Swave
+2.1 Check (Very Important!!!)
 
-2.1 Run:
+As we tested, the VCFs from minigraph-cactus pipeline showed inconsistency on the chromosome names with the reference genome.
+
+For example, reference genome named with 'CHM13#1#chr1' while VCF from minigraph-cactus named with 'chr1' only. 
+
+Therefore, before run Swave, make sure that the chromosome names in VCFs are the exactly same with those in reference genome. Otherwise, you will see a lot of warning like 'chr1 not in reference genome'.
+
+We provide a simple script for add the sample prefix to VCFs
+  ```commandline
+    python Swave.py add_prefix --input_path pg_mc.vcf.gz --output_path pg_mc.add_prefix.vcf --prefix CHM13#1#
+  ```
+And you can optionally 'bgzip' and 'tabix' for the 'pg_mc.add_prefix.vcf'.
+
+
+
+2.2 Run:
   ```commandline
     python Swave.py call --input_path assemblies.tsv  --ref_path referece.fasta --gfa_source cactus (or pggb) --gfa_path pangenome.gfa.gz --decomposed_vcf pangenome.raw.vcf.gz --output_path ./
   ```
 
 
 
-2.2 Check outputs:
+2.3 Check outputs:
 ```commandline
   One log file and two result files are generated, including:
     swave.log

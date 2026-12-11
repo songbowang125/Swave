@@ -1,6 +1,6 @@
 import os.path
 import datetime
-
+from pathlib import Path
 import logging
 import pysam
 import sys
@@ -73,6 +73,11 @@ def parse_arguments(arguments=sys.argv[1:]):
     parser_extract_sample.add_argument('--vcf_path', dest="vcf_path", type=os.path.abspath, required=True, help='Absolute path to vcf')
     parser_extract_sample.add_argument('--spec_samples', dest='spec_samples', metavar="IN", nargs="+", type=str, required=True, help='Candidate samples')
     parser_extract_sample.add_argument('--output_path', dest="output_path", type=os.path.abspath, default=None, help='Absolute path to output')
+
+    parser_extract_sample = subparsers.add_parser('add_prefix', help='Add sample prefix to VCF')
+    parser_extract_sample.add_argument('--input_path', dest="input_path", type=Path, required=True, help='Absolute path to vcf')
+    parser_extract_sample.add_argument('--output_path', dest="output_path", type=Path, required=True, help='Absolute path to output vcf, no bgzip')
+    parser_extract_sample.add_argument('--prefix', dest='prefix', type=str, required=True, help='Sample prefix')
 
     return parser.parse_args(arguments)
 
@@ -201,16 +206,20 @@ if __name__ == '__main__':
     elif options.command in ["convert_seq", "convert_Plines", "extract_sample"]:
 
         if options.command == 'convert_seq':
-            from main_convert import swave_convert
+            from main_postprocess import swave_convert
             swave_convert(options)
 
         elif options.command == "convert_Plines":
-            from main_convert import swave_convert_Plines
+            from main_postprocess import swave_convert_Plines
             swave_convert_Plines(options)
 
         elif options.command == "extract_sample":
-            from main_extract import swave_extract_sample
+            from main_postprocess import swave_extract_sample
             swave_extract_sample(options)
+
+    elif options.command == "add_prefix":
+        from main_preprocess import add_chrom_prefix
+        add_chrom_prefix(options.input_path, options.output_path, options.prefix)
 
     # # STEP: end
     end_time = datetime.datetime.now()
